@@ -1,5 +1,11 @@
 # svelte-policy
 
+## 0.1.1
+
+### Patch Changes
+
+- ef70dc6: Report unused `svelte-ignore` comments in components that set `customRenderer` in `<svelte:options>`.
+
 ## 0.1.0
 
 ### Minor Changes
