@@ -19,19 +19,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        include:
+          - node-version: 22
+            consumer-node: 20.19.0
+            svelte: 5.57.0
+          - node-version: 24
+            consumer-node: 22.12.0
+            svelte: 5.60.2
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.32.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           cache: pnpm
           node-version: ${{ matrix.node-version }}
@@ -42,8 +46,30 @@ jobs:
       - name: Check
         run: pnpm exec vp check
 
+      - name: Typecheck
+        run: pnpm run typecheck
+
       - name: Test
         run: pnpm exec vp test
 
       - name: Pack
         run: pnpm exec vp pack
+
+      - name: Prepare standalone project
+        run: |
+          consumer="$RUNNER_TEMP/consumer"
+          mkdir "$consumer"
+          pnpm pack --out "$consumer/svelte-policy.tgz"
+          cp tests/consumer.mjs "$consumer"
+
+      - name: Setup consumer Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.consumer-node }}
+
+      - name: Check packed API, CLI and standalone Oxlint plugin
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          npm install --ignore-scripts --before="$(date -u -d '7 days ago' -Iseconds)" \
+            ./svelte-policy.tgz svelte@${{ matrix.svelte }} oxlint@1.87.0
+          node consumer.mjs

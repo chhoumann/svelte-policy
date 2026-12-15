@@ -111,7 +111,7 @@ The plugin has one rule for each rule marked "In oxlint" in the table. Your `.ox
 
 To keep an existing diagnostic prefix, load the plugin under another name: `{ "name": "quickadd", "specifier": "svelte-policy/oxlint" }` reports `quickadd(restricted-syntax)`.
 
-Oxlint's JavaScript plugin API is in alpha. This package is tested against oxlint 1.87.0.
+Oxlint's JavaScript plugin API is in alpha. This package is tested against standalone oxlint 1.87.0 and the version bundled with Vite+.
 
 ## Call it from code
 
