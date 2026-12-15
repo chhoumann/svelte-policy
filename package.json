@@ -18,7 +18,7 @@
     "url": "git+https://github.com/chhoumann/svelte-policy.git"
   },
   "bin": {
-    "svelte-policy": "./dist/cli.mjs"
+    "svelte-policy": "dist/cli.mjs"
   },
   "files": [
     "dist"
@@ -44,7 +44,7 @@
     "check": "vp check",
     "changeset": "changeset",
     "dev": "vp pack --watch",
-    "release": "changeset publish",
+    "release": "npm stage publish --provenance",
     "release:check": "vp check && tsc --noEmit && vp test && vp pack",
     "test": "vp test",
     "typecheck": "tsc --noEmit",
