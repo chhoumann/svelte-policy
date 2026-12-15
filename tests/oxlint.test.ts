@@ -23,6 +23,7 @@ function lint(files: Record<string, string>): {
 } {
   const workspace = mkdtempSync(join(tmpdir(), "svelte-policy-oxlint-"));
   onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+  writeFileSync(join(workspace, "package.json"), "{}");
   mkdirSync(join(workspace, "node_modules"));
   symlinkSync(root, join(workspace, "node_modules/svelte-policy"), "dir");
   for (const [path, content] of Object.entries(files)) {
@@ -32,7 +33,8 @@ function lint(files: Record<string, string>): {
   const result = spawnSync(
     process.execPath,
     [
-      join(root, "node_modules/oxlint/bin/oxlint"),
+      join(root, "node_modules/vite-plus/bin/vp"),
+      "lint",
       "-c",
       "../.oxlintrc.json",
       "--format",

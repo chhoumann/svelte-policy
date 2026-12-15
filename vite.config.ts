@@ -7,7 +7,7 @@ export default defineConfig({
   pack: {
     clean: true,
     dts: {
-      resolver: "tsc",
+      generator: "tsgo",
     },
     entry: ["src/index.ts", "src/oxlint.ts", "src/cli.ts"],
     exports: false,

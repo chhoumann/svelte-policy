@@ -145,7 +145,13 @@ function checkIgnores(root: AST.Root, source: string, filename: string, report: 
   }
   let result: ReturnType<typeof compile>;
   try {
-    result = compile(unsuppressed, { filename, generate: false });
+    result = compile(unsuppressed, {
+      filename,
+      generate: false,
+      // Older Svelte peers reject this flag. Both a renderer module and a null opt-out need it.
+      experimental:
+        root.options?.customRenderer !== undefined ? { customRenderer: true } : undefined,
+    });
   } catch (error) {
     // svelte-check reports compiler errors; there is nothing to compare against.
     if (isCompileError(error)) return;

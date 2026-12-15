@@ -18,6 +18,21 @@ const unused = (code: string, column = 1, line = 1) => ({
 });
 
 describe("analysis", () => {
+  it("reports unused ignores with a customRenderer", () => {
+    const input = "<!-- svelte-ignore a11y_autofocus --><input autofocus />";
+    expect(check(`<svelte:options customRenderer="./renderer.js" />\n${input}`)).toEqual([
+      unused("a11y_autofocus", 1, 2),
+    ]);
+  });
+
+  it("checks used and unused ignores with customRenderer={null}", () => {
+    expect(
+      check(`<svelte:options customRenderer={null} />
+<!-- svelte-ignore a11y_autofocus --><input autofocus />
+<!-- svelte-ignore a11y_autofocus --><p>X</p>`),
+    ).toEqual([unused("a11y_autofocus", 1, 3)]);
+  });
+
   it("compares else-if literals by type and value", () => {
     expect(rulesOf("{#if s === 'ready'}A{:else if s === \"ready\"}B{/if}")).toEqual([
       "no-dupe-else-if-blocks",
