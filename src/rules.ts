@@ -77,6 +77,9 @@ export const rules = {
   "no-new-func": { severity: "error" },
   "no-implied-eval": { severity: "error" },
   "no-unused-svelte-ignore": { severity: "error" },
+  "require-effect-cleanup": { severity: "error" },
+  "no-state-mutation-in-derived": { severity: "error" },
+  "prefer-derived": { severity: "warn" },
 } as const satisfies Record<string, RuleSpec>;
 
 export type RuleId = keyof typeof rules;

@@ -2,7 +2,7 @@
 
 Lint rules for Svelte 5 components that need the compiler's view of a component, and an [oxlint](https://oxc.rs/docs/guide/usage/linter.html) plugin that applies the same syntax rules to TypeScript. One `svelte-policy.json` configures both.
 
-The checker parses each component with your project's Svelte compiler. It sees scripts, template expressions, and blocks the way the compiler does, so it covers what oxlint cannot check in `.svelte` files: keyed each blocks, duplicate else-if branches, unused `svelte-ignore` comments, event handlers that are not functions, and your own restricted syntax inside template expressions.
+The checker parses each component with your project's Svelte compiler. It sees scripts, template expressions, and blocks the way the compiler does, so it covers what oxlint cannot check in `.svelte` files: keyed each blocks, duplicate else-if branches, unused `svelte-ignore` comments, event handlers that are not functions, effects that leak listeners or update state that `$derived` should compute, and your own restricted syntax inside template expressions.
 
 ## Install
 
@@ -62,31 +62,84 @@ A file with unknown keys, unknown rules, invalid severities, or a selector that 
 
 ### Rules
 
-| Rule                          | Default | In oxlint | Reports                                                                                                                 |
-| ----------------------------- | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `restricted-syntax`           | error   | yes       | Code that matches a `restrictedSyntax` selector.                                                                        |
-| `no-svelte-internal`          | error   | yes       | Imports and re-exports from `svelte/internal`.                                                                          |
-| `no-svelte-store`             | off     | yes       | Imports and re-exports from `svelte/store`.                                                                             |
-| `runes-only`                  | off     | yes       | `$:` statements and named `createEventDispatcher` imports.                                                              |
-| `no-inspect`                  | warn    | yes       | `$inspect(...)` calls.                                                                                                  |
-| `no-at-html-tags`             | error   |           | `{@html ...}` tags.                                                                                                     |
-| `no-at-debug-tags`            | warn    |           | `{@debug ...}` tags.                                                                                                    |
-| `require-each-key`            | error   |           | An each block with an item and no key.                                                                                  |
-| `valid-each-key`              | error   |           | An each block key that does not use the block's item or index.                                                          |
-| `no-dupe-else-if-blocks`      | error   |           | An `{:else if}` condition that an earlier branch already covers.                                                        |
-| `no-object-in-text-mustaches` | error   |           | An object, array, function, or class literal in text, or in an attribute value that also has text.                      |
-| `no-raw-special-elements`     | error   |           | `<head>`, `<body>`, `<window>`, `<document>`, `<element>`, or `<options>` without the `svelte:` prefix.                 |
-| `no-dupe-directives`          | error   |           | Two identical `on:` or `use:` directives on one element.                                                                |
-| `no-dom-manipulating`         | error   |           | Structural or text changes to an element bound with `bind:this`.                                                        |
-| `no-not-function-handler`     | error   |           | An `on*` attribute or `on:` directive whose value is a literal, object, array, or class, directly or through a `const`. |
-| `no-console`                  | error   |           | Console methods other than `console.warn` and `console.error`.                                                          |
-| `no-new-func`                 | error   |           | `Function(...)` and `new Function(...)`.                                                                                |
-| `no-implied-eval`             | error   |           | A string of code passed to `setTimeout`, `setInterval`, or `execScript`.                                                |
-| `no-unused-svelte-ignore`     | error   |           | A `svelte-ignore` comment, in markup or in a script, that names no code or suppresses no warning.                       |
+| Rule                           | Default | In oxlint | Reports                                                                                                                 |
+| ------------------------------ | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `restricted-syntax`            | error   | yes       | Code that matches a `restrictedSyntax` selector.                                                                        |
+| `no-svelte-internal`           | error   | yes       | Imports and re-exports from `svelte/internal`.                                                                          |
+| `no-svelte-store`              | off     | yes       | Imports and re-exports from `svelte/store`.                                                                             |
+| `runes-only`                   | off     | yes       | `$:` statements and named `createEventDispatcher` imports.                                                              |
+| `no-inspect`                   | warn    | yes       | `$inspect(...)` calls.                                                                                                  |
+| `no-at-html-tags`              | error   |           | `{@html ...}` tags.                                                                                                     |
+| `no-at-debug-tags`             | warn    |           | `{@debug ...}` tags.                                                                                                    |
+| `require-each-key`             | error   |           | An each block with an item and no key.                                                                                  |
+| `valid-each-key`               | error   |           | An each block key that does not use the block's item or index.                                                          |
+| `no-dupe-else-if-blocks`       | error   |           | An `{:else if}` condition that an earlier branch already covers.                                                        |
+| `no-object-in-text-mustaches`  | error   |           | An object, array, function, or class literal in text, or in an attribute value that also has text.                      |
+| `no-raw-special-elements`      | error   |           | `<head>`, `<body>`, `<window>`, `<document>`, `<element>`, or `<options>` without the `svelte:` prefix.                 |
+| `no-dupe-directives`           | error   |           | Two identical `on:` or `use:` directives on one element.                                                                |
+| `no-dom-manipulating`          | error   |           | Structural or text changes to an element bound with `bind:this`.                                                        |
+| `no-not-function-handler`      | error   |           | An `on*` attribute or `on:` directive whose value is a literal, object, array, or class, directly or through a `const`. |
+| `no-console`                   | error   |           | Console methods other than `console.warn` and `console.error`.                                                          |
+| `no-new-func`                  | error   |           | `Function(...)` and `new Function(...)`.                                                                                |
+| `no-implied-eval`              | error   |           | A string of code passed to `setTimeout`, `setInterval`, or `execScript`.                                                |
+| `no-unused-svelte-ignore`      | error   |           | A `svelte-ignore` comment, in markup or in a script, that names no code or suppresses no warning.                       |
+| `require-effect-cleanup`       | error   |           | A listener or `setInterval` that `$effect`, `$effect.pre`, or `onMount` starts without returning a cleanup function.    |
+| `no-state-mutation-in-derived` | error   |           | An assignment to a top-level `$state` variable inside `$derived(...)` or `$derived.by(...)`.                            |
+| `prefer-derived`               | warn    |           | An effect whose only statement sets a `$state` variable to a primitive value computed from component values.            |
 
 The store ban and the runes requirement are off by default because legacy components and stores remain valid Svelte 5. Turn them on when every component uses runes.
 
 A component that does not parse produces one error. Its rule is the compiler's error code, such as `block_unclosed`.
+
+### Effects and deriveds
+
+`require-effect-cleanup` reports a listener or interval that outlives the component or piles up each time the effect runs:
+
+```svelte
+<script>
+  let width = $state(0);
+  $effect(() => {
+    window.addEventListener("resize", () => (width = window.innerWidth)); // require-effect-cleanup
+  });
+
+  const measure = () => (width = window.innerWidth);
+  $effect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
+</script>
+```
+
+It accepts a listener with options, since those may pass `once` or a `signal`, a listener on an object the callback creates or on an element bound with `bind:this`, and a listener or interval that the component removes or clears anywhere else, such as in `onDestroy`.
+
+`no-state-mutation-in-derived` reports writes that make Svelte throw `state_unsafe_mutation`:
+
+```svelte
+<script>
+  let count = $state(0);
+  const next = $derived.by(() => {
+    count += 1; // no-state-mutation-in-derived
+    return count;
+  });
+</script>
+```
+
+`prefer-derived` reports an effect that only keeps one value in sync with others. `$derived` has the value from the first render on and is still writable:
+
+```svelte
+<script>
+  let count = $state(0);
+  let doubled = $state(0);
+  // prefer-derived
+  $effect(() => {
+    doubled = count * 2;
+  });
+
+  let tripled = $derived(count * 3);
+</script>
+```
+
+It reports only primitive values, such as arithmetic, comparisons, and template strings, because `$state` makes objects and arrays deeply reactive and `$derived` does not. It skips a value that reads the state itself, an element bound with `bind:this`, a browser global, or a call to one of the component's functions, since `$derived` runs during render and on the server.
 
 ## Use the oxlint plugin
 
@@ -252,4 +305,6 @@ Add the rule to the existing `src/**/*.ts` override rather than a new one. Oxlin
 - `no-dom-manipulating` follows the name bound with `bind:this`, not aliases of it.
 - A `let:` directive on a component also scopes children that fill a named slot, though Svelte gives those children only their own slot's names. `no-not-function-handler` can miss a handler there that names an outer `const`.
 - `valid-each-key` checks that the key uses the item or index. It does not prove that keys are unique.
+- `require-effect-cleanup` checks only calls the callback makes itself, not calls in functions it defines. A `removeEventListener` with the same listener, or any `clearInterval`, anywhere in the component counts as cleanup.
+- `no-state-mutation-in-derived` and `prefer-derived` know only `$state` variables declared at the top of the instance script, and `no-state-mutation-in-derived` reports only writes to the variable itself, not to its properties.
 - `no-dupe-else-if-blocks` and `no-dupe-directives` do not see through TypeScript, so they miss duplicates that differ only in a type annotation or assertion.

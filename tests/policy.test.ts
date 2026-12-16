@@ -27,6 +27,12 @@ const violations: Record<Exclude<RuleId, "restricted-syntax">, string> = {
   "no-new-func": "<button onclick={() => new Function('return 1')()}>X</button>",
   "no-implied-eval": "<button onclick={() => setTimeout('alert(1)', 10)}>X</button>",
   "no-unused-svelte-ignore": "<!-- svelte-ignore a11y_autofocus --><p>X</p>",
+  "require-effect-cleanup":
+    "<script>$effect(() => { window.addEventListener('resize', () => {}); });</script>",
+  "no-state-mutation-in-derived":
+    "<script>let n = $state(0); const next = $derived(n++);</script>{next}",
+  "prefer-derived":
+    "<script>let n = $state(0); let doubled = $state(0); $effect(() => { doubled = n * 2; });</script>{doubled}",
 };
 
 /** The documented defaults: the store ban and the runes requirement are opt-in. */
@@ -49,6 +55,9 @@ const defaults: Record<keyof typeof violations, "off" | "warning" | "error"> = {
   "no-new-func": "error",
   "no-implied-eval": "error",
   "no-unused-svelte-ignore": "error",
+  "require-effect-cleanup": "error",
+  "no-state-mutation-in-derived": "error",
+  "prefer-derived": "warning",
 };
 
 const rulesAndSeverities = (source: string, config: Config) =>

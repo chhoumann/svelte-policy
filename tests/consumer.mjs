@@ -9,6 +9,23 @@ assert.deepEqual(
   ["no-unused-svelte-ignore"],
 );
 
+const runes = `<script>
+  let n = $state(0);
+  let doubled = $state(0);
+  const next = $derived.by(() => { n++; return n; });
+  $effect(() => { doubled = n * 2; });
+  $effect(() => { window.addEventListener("resize", () => {}); });
+</script>
+{next}{doubled}`;
+assert.deepEqual(
+  checkSvelte(runes).map(({ line, rule, severity }) => [line, rule, severity]),
+  [
+    [4, "no-state-mutation-in-derived", "error"],
+    [5, "prefer-derived", "warning"],
+    [6, "require-effect-cleanup", "error"],
+  ],
+);
+
 function expectViolation(command, ...args) {
   const result = spawnSync(`node_modules/.bin/${command}`, args, { encoding: "utf8" });
   assert.ifError(result.error);
