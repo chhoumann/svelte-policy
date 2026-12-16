@@ -1,11 +1,29 @@
 import esquery from "esquery";
-import type { Expression, MemberExpression, Node, Super } from "estree";
+import type {
+  ArrowFunctionExpression,
+  AssignmentExpression,
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Identifier,
+  MemberExpression,
+  Node,
+  Super,
+  UpdateExpression,
+} from "estree";
 import { compile, parse, type AST, type CompileError } from "svelte/compiler";
 import { walk } from "zimmerframe";
 import { coveredByEarlierBranch } from "./conditions";
 import type { Policy } from "./config";
 import type { RuleId } from "./rules";
-import { buildScopes, isReference, isTypeOnly, type Scope, type Scopes } from "./scope";
+import {
+  buildScopes,
+  isReference,
+  isTypeOnly,
+  patternNames,
+  type Scope,
+  type Scopes,
+} from "./scope";
 import { replacements, runtimeWarnings } from "./svelte-codes";
 import type { Diagnostic } from "./types";
 
@@ -228,10 +246,35 @@ const eventTargets: ReadonlySet<string> = new Set([
   "SvelteBody",
 ]);
 
+/** ECMAScript globals that read nothing from the environment, so a value from them renders the same anywhere. */
+const pureGlobals: ReadonlySet<string> = new Set([
+  "undefined",
+  "NaN",
+  "Infinity",
+  "Math",
+  "JSON",
+  "Number",
+  "String",
+  "Boolean",
+  "Array",
+  "Object",
+]);
+
 interface DomUse {
   readonly node: MemberExpression;
   readonly name: string;
   readonly owner: Scope | undefined;
+}
+
+/** A listener or interval that an effect or onMount callback starts without a cleanup function. */
+interface Registration {
+  readonly node: CallExpression;
+  /** For a listener: the identifier the target is reached from, and the listener's fingerprint. */
+  readonly listener?: {
+    readonly target: Identifier;
+    readonly owner: Scope | undefined;
+    readonly fingerprint: string;
+  };
 }
 
 /** One walk over scripts and template; every rule except no-unused-svelte-ignore reports from here. */
@@ -239,6 +282,14 @@ function checkTree(root: AST.Root, policy: Policy, report: Reporter): void {
   const scopes = buildScopes(root);
   const bound = new Map<string, Set<Scope | undefined>>();
   const domUses: DomUse[] = [];
+  const instance = root.instance ? scopes.of(root.instance.content) : undefined;
+  const states = stateNames(root);
+  const isState = (node: Node, name: string) =>
+    states.has(name) && instance !== undefined && scopes.of(node).owner(name) === instance;
+  const onMounts = onMountImports(root, scopes);
+  const registrations: Registration[] = [];
+  const removedListeners = new Set<string>();
+  let clearsInterval = false;
 
   walk<AST.SvelteNode, null>(root, null, {
     StyleSheet() {},
@@ -334,13 +385,43 @@ function checkTree(root: AST.Root, policy: Policy, report: Reporter): void {
           ) {
             report(node, "no-new-func", "Do not construct code from strings.");
           }
-          if (
-            node.type === "CallExpression" &&
-            isGlobalTimer(callee, scopes) &&
-            isCodeString(node.arguments[0])
-          ) {
+          if (node.type !== "CallExpression") break;
+          if (isGlobalCall(callee, timerFunctions, scopes) && isCodeString(node.arguments[0])) {
             report(node, "no-implied-eval", "Pass a callback instead of a code string.");
           }
+
+          const rune = runeName(callee);
+          const [argument] = node.arguments;
+          if (rune === "$derived" || rune === "$derived.by") {
+            const evaluated = rune === "$derived" ? argument : functionBody(argument);
+            for (const write of stateWrites(evaluated, isState)) {
+              report(
+                write,
+                "no-state-mutation-in-derived",
+                "Svelte throws when state is updated inside $derived.",
+              );
+            }
+          }
+          if (
+            rune === "$effect" ||
+            rune === "$effect.pre" ||
+            (callee.type === "Identifier" &&
+              onMounts.has(callee.name) &&
+              onMounts.get(callee.name) === scopes.of(callee).owner(callee.name))
+          ) {
+            registrations.push(...uncleanedRegistrations(argument, scopes));
+          }
+
+          const name =
+            callee.type === "Identifier"
+              ? callee.name
+              : callee.type === "MemberExpression"
+                ? propertyName(callee)
+                : undefined;
+          if (name === "removeEventListener" && node.arguments[1]) {
+            removedListeners.add(fingerprint(node.arguments[1]));
+          }
+          if (name === "clearInterval") clearsInterval = true;
           break;
         }
       }
@@ -360,6 +441,312 @@ function checkTree(root: AST.Root, policy: Policy, report: Reporter): void {
       );
     }
   }
+
+  for (const { node, listener } of registrations) {
+    if (listener === undefined) {
+      if (!clearsInterval) {
+        report(
+          node,
+          "require-effect-cleanup",
+          "Return a cleanup function that clears this interval.",
+        );
+      }
+    } else if (
+      !removedListeners.has(listener.fingerprint) &&
+      !bound.get(listener.target.name)?.has(listener.owner)
+    ) {
+      report(
+        node,
+        "require-effect-cleanup",
+        "Return a cleanup function that removes this listener.",
+      );
+    }
+  }
+
+  if (instance !== undefined) {
+    const isDerivable = (value: Expression, state: string) =>
+      derivable(value, state, scopes, instance, bound);
+    for (const statement of root.instance?.content.body ?? []) {
+      const state = derivedByEffect(statement, isState, isDerivable);
+      if (state !== undefined) {
+        report(
+          statement,
+          "prefer-derived",
+          `Declare ${state} with $derived instead of setting it in an effect.`,
+        );
+      }
+    }
+  }
+}
+
+/** A rune's name, such as `$effect` or `$derived.by`. Svelte reserves `$` names, so none is shadowed. */
+function runeName(callee: Expression | Super): string | undefined {
+  if (callee.type === "Identifier") return callee.name.startsWith("$") ? callee.name : undefined;
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name.startsWith("$") &&
+    callee.property.type === "Identifier"
+  ) {
+    return `${callee.object.name}.${callee.property.name}`;
+  }
+  return undefined;
+}
+
+/** Names the instance script's top level declares with `let name = $state(...)` or `$state.raw(...)`. */
+function stateNames(root: AST.Root): Set<string> {
+  const names = new Set<string>();
+  for (const statement of root.instance?.content.body ?? []) {
+    if (statement.type !== "VariableDeclaration" || statement.kind !== "let") continue;
+    for (const { id, init } of statement.declarations) {
+      const rune = init?.type === "CallExpression" ? runeName(init.callee) : undefined;
+      if (id.type === "Identifier" && (rune === "$state" || rune === "$state.raw")) {
+        names.add(id.name);
+      }
+    }
+  }
+  return names;
+}
+
+/** The local names of `onMount` imported from "svelte", with the scope that declares each. */
+function onMountImports(root: AST.Root, scopes: Scopes): Map<string, Scope> {
+  const names = new Map<string, Scope>();
+  for (const script of [root.module, root.instance]) {
+    for (const statement of script?.content.body ?? []) {
+      if (statement.type !== "ImportDeclaration" || statement.source.value !== "svelte") continue;
+      for (const specifier of statement.specifiers) {
+        if (
+          specifier.type === "ImportSpecifier" &&
+          (specifier.imported.type === "Identifier"
+            ? specifier.imported.name
+            : specifier.imported.value) === "onMount"
+        ) {
+          names.set(specifier.local.name, scopes.of(statement));
+        }
+      }
+    }
+  }
+  return names;
+}
+
+type FunctionNode = FunctionExpression | ArrowFunctionExpression;
+
+function isFunctionNode(node: Node | undefined): node is FunctionNode {
+  return node?.type === "ArrowFunctionExpression" || node?.type === "FunctionExpression";
+}
+
+/** The body of a function argument, which `$derived.by` runs. */
+function functionBody(node: Node | undefined): Node | undefined {
+  return isFunctionNode(node) ? node.body : undefined;
+}
+
+/** Calls `visit` on each node that runs when `node` is evaluated, skipping functions and classes. */
+function eachEvaluated(node: Node | undefined, visit: (node: AST.SvelteNode) => void): void {
+  if (node === undefined) return;
+  walk<AST.SvelteNode, null>(node as AST.SvelteNode, null, {
+    _(child, { next }) {
+      if (
+        child.type === "ArrowFunctionExpression" ||
+        child.type === "FunctionExpression" ||
+        child.type === "FunctionDeclaration" ||
+        child.type === "ClassExpression" ||
+        child.type === "ClassDeclaration"
+      ) {
+        return;
+      }
+      visit(child);
+      next();
+    },
+  });
+}
+
+/** Assignments and updates that `node` makes to instance `$state` variables. */
+function stateWrites(
+  node: Node | undefined,
+  isState: (node: Node, name: string) => boolean,
+): (AssignmentExpression | UpdateExpression)[] {
+  const writes: (AssignmentExpression | UpdateExpression)[] = [];
+  eachEvaluated(node, (child) => {
+    const names =
+      child.type === "AssignmentExpression"
+        ? patternNames(child.left)
+        : child.type === "UpdateExpression"
+          ? patternNames(child.argument)
+          : [];
+    if (
+      (child.type === "AssignmentExpression" || child.type === "UpdateExpression") &&
+      names.some((name) => isState(child, name))
+    ) {
+      writes.push(child);
+    }
+  });
+  return writes;
+}
+
+/**
+ * require-effect-cleanup. Listeners and intervals that an effect or onMount callback starts when it
+ * returns no cleanup function. A listener with options may pass `once` or a `signal`, and one
+ * on an object the callback creates goes away with that object, so neither is reported.
+ */
+function uncleanedRegistrations(callback: Node | undefined, scopes: Scopes): Registration[] {
+  if (!isFunctionNode(callback)) return [];
+  const local = scopes.of(callback.body);
+  const registrations: Registration[] = [];
+  let returnsValue = false;
+  eachEvaluated(callback.body, (node) => {
+    if (node.type === "ReturnStatement" && node.argument) returnsValue = true;
+    if (node.type !== "CallExpression") return;
+    const callee = withoutTypeScript(node.callee);
+    if (isGlobalCall(callee, intervalFunctions, scopes)) {
+      registrations.push({ node });
+      return;
+    }
+    const options = node.arguments[2];
+    if (
+      callee.type !== "MemberExpression" ||
+      propertyName(callee) !== "addEventListener" ||
+      (options !== undefined && !(options.type === "Literal" && typeof options.value === "boolean"))
+    ) {
+      return;
+    }
+    const target = baseIdentifier(callee.object);
+    const owner = target && scopes.of(target).owner(target.name);
+    if (target === undefined || (owner !== undefined && isWithin(owner, local))) return;
+    registrations.push({
+      node,
+      listener: { target, owner, fingerprint: fingerprint(node.arguments[1] ?? null) },
+    });
+  });
+  if (callback.async) return registrations;
+  if (callback.body.type !== "BlockStatement") {
+    // An expression body is the return value; it is a cleanup unless it is the registration.
+    const body = withoutTypeScript(callback.body);
+    return registrations.filter(({ node }) => node === body);
+  }
+  return returnsValue ? [] : registrations;
+}
+
+const intervalFunctions: ReadonlySet<string> = new Set(["setInterval"]);
+
+/** The identifier a member chain such as `a.b?.c` starts from. */
+function baseIdentifier(node: Node): Identifier | undefined {
+  let value = withoutTypeScript(node);
+  while (value.type === "MemberExpression" || value.type === "ChainExpression") {
+    value = withoutTypeScript(value.type === "MemberExpression" ? value.object : value.expression);
+  }
+  return value.type === "Identifier" ? value : undefined;
+}
+
+function isWithin(scope: Scope, ancestor: Scope): boolean {
+  for (let current: Scope | undefined = scope; current; current = current.parent) {
+    if (current === ancestor) return true;
+  }
+  return false;
+}
+
+/**
+ * prefer-derived. The state an effect only sets to a primitive value computed from component
+ * values: `$effect(() => { doubled = count * 2; })`. A primitive cannot be deeply reactive, so
+ * `$derived` behaves the same, except that it has the value from the first render on.
+ */
+function derivedByEffect(
+  statement: Node,
+  isState: (node: Node, name: string) => boolean,
+  isDerivable: (value: Expression, state: string) => boolean,
+): string | undefined {
+  if (statement.type !== "ExpressionStatement") return undefined;
+  const call = statement.expression;
+  if (call.type !== "CallExpression") return undefined;
+  const rune = runeName(call.callee);
+  const [callback] = call.arguments;
+  if (
+    (rune !== "$effect" && rune !== "$effect.pre") ||
+    !isFunctionNode(callback) ||
+    callback.async ||
+    callback.params.length > 0
+  ) {
+    return undefined;
+  }
+  const { body } = callback;
+  const [only] = body.type === "BlockStatement" ? body.body : [];
+  const assignment =
+    body.type !== "BlockStatement"
+      ? body
+      : body.body.length === 1 && only?.type === "ExpressionStatement"
+        ? only.expression
+        : undefined;
+  if (
+    assignment?.type !== "AssignmentExpression" ||
+    assignment.operator !== "=" ||
+    assignment.left.type !== "Identifier"
+  ) {
+    return undefined;
+  }
+  const state = assignment.left.name;
+  return isState(assignment, state) &&
+    isPrimitive(assignment.right) &&
+    isDerivable(assignment.right, state)
+    ? state
+    : undefined;
+}
+
+/** Whether an expression's value is a primitive whatever its operands are. */
+function isPrimitive(node: Expression): boolean {
+  const value = withoutTypeScript(node);
+  switch (value.type) {
+    case "Literal":
+      return !("regex" in value);
+    case "TemplateLiteral":
+    case "BinaryExpression":
+      return true;
+    case "UnaryExpression":
+      return value.operator !== "delete";
+    case "LogicalExpression":
+      return isPrimitive(value.left) && isPrimitive(value.right);
+    case "ConditionalExpression":
+      return isPrimitive(value.consequent) && isPrimitive(value.alternate);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether `$derived(value)` can replace an effect that sets `state` to `value`: the value reads at
+ * least one component value, and not the state itself, an element bound with `bind:this`, or the
+ * environment. `$derived` runs during render, before elements exist, and on the server.
+ */
+function derivable(
+  value: Expression,
+  state: string,
+  scopes: Scopes,
+  instance: Scope,
+  bound: ReadonlyMap<string, ReadonlySet<Scope | undefined>>,
+): boolean {
+  let readsComponent = false;
+  let safe = true;
+  walk<AST.SvelteNode, null>(value, null, {
+    _(node, { next }) {
+      if (!isTypeOnly(node)) next();
+    },
+    CallExpression(node, { next }) {
+      const callee = withoutTypeScript(node.callee);
+      // A function of the component's may read elements or the environment.
+      if (callee.type === "Identifier" && !pureGlobals.has(callee.name)) safe = false;
+      next();
+    },
+    Identifier(node, { path }) {
+      if (!isReference(node, path.at(-1))) return;
+      const owner = scopes.of(node).owner(node.name);
+      if (owner === undefined) {
+        if (!pureGlobals.has(node.name)) safe = false;
+      } else if (owner === instance) {
+        readsComponent = true;
+        if (node.name === state || bound.get(node.name)?.has(owner)) safe = false;
+      }
+    },
+  });
+  return readsComponent && safe;
 }
 
 function checkElement(
@@ -413,7 +800,7 @@ function checkElement(
 }
 
 /** Structural identity of an expression: positions and raw spellings ignored, BigInts by value. */
-function fingerprint(node: Expression | null): string {
+function fingerprint(node: Node | null): string {
   return JSON.stringify(node, (key, value: unknown) => {
     if (key === "start" || key === "end" || key === "loc" || key === "raw") return undefined;
     return typeof value === "bigint" ? { bigint: value.toString() } : value;
@@ -514,10 +901,14 @@ function propertyName(node: MemberExpression): string | undefined {
   return undefined;
 }
 
-/** `setTimeout(...)` or `window.setTimeout(...)` on the global, not a shadowing binding. */
-function isGlobalTimer(callee: Expression | Super, scopes: Scopes): boolean {
+/** A call such as `setTimeout(...)` or `window.setTimeout(...)` on the global, not a shadowing binding. */
+function isGlobalCall(
+  callee: Expression | Super,
+  functions: ReadonlySet<string>,
+  scopes: Scopes,
+): boolean {
   if (callee.type === "Identifier") {
-    return timerFunctions.has(callee.name) && !scopes.of(callee).owner(callee.name);
+    return functions.has(callee.name) && !scopes.of(callee).owner(callee.name);
   }
   if (callee.type !== "MemberExpression") return false;
   const object = withoutTypeScript(callee.object);
@@ -527,7 +918,7 @@ function isGlobalTimer(callee: Expression | Super, scopes: Scopes): boolean {
     globalObjects.has(object.name) &&
     !scopes.of(object).owner(object.name) &&
     name !== undefined &&
-    timerFunctions.has(name)
+    functions.has(name)
   );
 }
 
