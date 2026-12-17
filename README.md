@@ -110,7 +110,9 @@ A component that does not parse produces one error. Its rule is the compiler's e
 </script>
 ```
 
-It accepts a listener with options, since those may pass `once` or a `signal`, a listener on an object the callback creates or on an element bound with `bind:this`, and a listener or interval that the component removes or clears anywhere else, such as in `onDestroy`.
+A cleanup must remove the same listener from the same target for the same event and capture flag, or clear the interval by its handle. A new arrow function creates a different listener. For `onMount`, a matching `onDestroy` also counts. Effects can rerun before destruction, so each effect needs its own cleanup.
+
+The rule skips listeners with options that may pass `once` or a `signal`, listeners on objects the callback creates, and listeners on elements bound with `bind:this`.
 
 `no-state-mutation-in-derived` reports writes that make Svelte throw `state_unsafe_mutation`:
 
@@ -139,7 +141,7 @@ It accepts a listener with options, since those may pass `once` or a `signal`, a
 </script>
 ```
 
-It reports only primitive values, such as arithmetic, comparisons, and template strings, because `$state` makes objects and arrays deeply reactive and `$derived` does not. It skips a value that reads the state itself, an element bound with `bind:this`, a browser global, or a call to one of the component's functions, since `$derived` runs during render and on the server.
+It reports only primitive values, such as arithmetic, comparisons, and template strings, because `$state` makes objects and arrays deeply reactive and `$derived` does not. It skips a value that reads the state itself, an element bound with `bind:this`, a browser global, or a potentially impure call such as `Math.random()` or `api.getWidth()`, since `$derived` runs during render and on the server.
 
 ## Use the oxlint plugin
 
@@ -179,7 +181,11 @@ const strict = checkSvelte(source, "App.svelte", config);
 
 `checkSvelte(source, filename = "Component.svelte", config?)` returns diagnostics sorted by position. Without `config`, it reads the nearest `svelte-policy.json` above `filename`. With `config`, it validates that object the same way and reads no files. An invalid config throws an `Error`.
 
+The checker discovers new and removed configs and checks the file metadata for edits on each call. Call `clearConfigCache()` to release cached policies explicitly.
+
 Each `Diagnostic` has `filename`, `line` and `column` (both 1-based), `rule`, `message`, and `severity` (`"error"` or `"warning"`).
+
+The package exports `ruleIds` and the types `RuleId`, `Severity`, and `Selector`. A parse error carries a Svelte compiler code in `rule`. Use `isRuleId(diagnostic.rule)` to narrow it to a policy rule.
 
 ## Example setups
 
@@ -305,6 +311,6 @@ Add the rule to the existing `src/**/*.ts` override rather than a new one. Oxlin
 - `no-dom-manipulating` follows the name bound with `bind:this`, not aliases of it.
 - A `let:` directive on a component also scopes children that fill a named slot, though Svelte gives those children only their own slot's names. `no-not-function-handler` can miss a handler there that names an outer `const`.
 - `valid-each-key` checks that the key uses the item or index. It does not prove that keys are unique.
-- `require-effect-cleanup` checks only calls the callback makes itself, not calls in functions it defines. A `removeEventListener` with the same listener, or any `clearInterval`, anywhere in the component counts as cleanup.
+- `require-effect-cleanup` checks only calls the callback makes itself, not calls in functions it defines. It compares references by binding and static property path. It cannot verify a named cleanup returned by an external factory or prove cleanup on every control-flow path.
 - `no-state-mutation-in-derived` and `prefer-derived` know only `$state` variables declared at the top of the instance script, and `no-state-mutation-in-derived` reports only writes to the variable itself, not to its properties.
 - `no-dupe-else-if-blocks` and `no-dupe-directives` do not see through TypeScript, so they miss duplicates that differ only in a type annotation or assertion.

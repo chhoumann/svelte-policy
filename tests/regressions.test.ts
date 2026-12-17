@@ -489,3 +489,23 @@ describe("fixes to QuickAdd #2224", () => {
     });
   });
 });
+
+it("recognizes the ignore attached to a style sheet", () => {
+  expect(
+    check("<!-- svelte-ignore css_unused_selector -->\n<style>.unused { color:red }</style>"),
+  ).toEqual([]);
+});
+
+it("recognizes an ignore for bidirectional controls in later sibling text", () => {
+  expect(
+    check("<!-- svelte-ignore bidirectional_control_characters --><b>X</b>text\u202e"),
+  ).toEqual([]);
+});
+
+it("distinguishes raw template arguments in duplicate directives", () => {
+  expect(check("<div use:a={tag`\\x61`} use:a={tag`a`}></div>")).toEqual([]);
+});
+
+it("distinguishes overflowing numeric literals from null in duplicate directives", () => {
+  expect(check("<div use:a={1e999} use:a={null}></div>")).toEqual([]);
+});

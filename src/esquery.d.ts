@@ -1,7 +1,21 @@
 declare module "esquery" {
-  export interface Query {
-    readonly type: string;
-  }
+  export type Query =
+    | { readonly type: "identifier"; readonly value: string }
+    | { readonly type: "compound" | "matches"; readonly selectors: readonly Query[] }
+    | { readonly type: "child" | "descendant"; readonly right: Query }
+    | {
+        readonly type:
+          | "wildcard"
+          | "attribute"
+          | "class"
+          | "field"
+          | "not"
+          | "has"
+          | "nth-child"
+          | "nth-last-child"
+          | "sibling"
+          | "adjacent";
+      };
 
   /** esquery reads any object with a string `type`, Svelte's template nodes included. */
   interface Node {
