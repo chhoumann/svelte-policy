@@ -1,5 +1,11 @@
 # svelte-policy
 
+## 0.2.1
+
+### Patch Changes
+
+- befdbbf: Refresh file policies after edits, match listeners and intervals to the cleanup returned by each effect, and skip unsafe `$derived` suggestions. Recognize valid style and text suppressions. Export rule IDs, policy types, and `clearConfigCache()` for integrations.
+
 ## 0.2.0
 
 ### Minor Changes
