@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import esquery, { type Query } from "esquery";
 import {
   isRuleId,
@@ -25,7 +25,7 @@ export interface Policy {
   /** The consumer's selectors, which the oxlint plugin reports under restricted-syntax. */
   readonly restrictedSyntax: readonly Selector[];
   /** The selectors of every selector rule the policy turns on, the consumer's first. */
-  readonly queries: readonly RuleQuery[];
+  readonly queriesFor: (type: string) => readonly RuleQuery[];
 }
 
 const configFileName = "svelte-policy.json";
@@ -38,6 +38,47 @@ const builtInQueries: readonly RuleQuery[] = selectorRuleIds.flatMap((rule) =>
     query: esquery.parse(selector),
   })),
 );
+
+/** A necessary condition for a match. Unconstrained selectors must run on every node. */
+function nodeTypes(query: Query): string[] | undefined {
+  switch (query.type) {
+    case "identifier":
+      return [query.value.toLowerCase()];
+    case "child":
+    case "descendant":
+      return nodeTypes(query.right);
+    case "compound":
+      for (const part of query.selectors) {
+        const types = nodeTypes(part);
+        if (types) return types;
+      }
+      return undefined;
+    case "matches": {
+      const alternatives = query.selectors.map(nodeTypes);
+      return alternatives.every((types) => types !== undefined) ? alternatives.flat() : undefined;
+    }
+  }
+}
+
+function indexQueries(queries: readonly RuleQuery[]) {
+  const buckets = new Map<string, RuleQuery[]>();
+  const all: RuleQuery[] = [];
+  for (const entry of queries) {
+    const types = nodeTypes(entry.query);
+    if (!types) {
+      // Preserve config order even when typed and wildcard selectors are interleaved.
+      all.push(entry);
+      for (const bucket of buckets.values()) bucket.push(entry);
+      continue;
+    }
+    for (const type of new Set(types)) {
+      const bucket = buckets.get(type) ?? [...all];
+      bucket.push(entry);
+      buckets.set(type, bucket);
+    }
+  }
+  return (type: string) => buckets.get(type.toLowerCase()) ?? all;
+}
 
 const severities: readonly unknown[] = ["off", "warn", "error"] satisfies Severity[];
 
@@ -74,7 +115,7 @@ export function resolvePolicy(config: unknown, source: string): Policy {
 
   const { rules: settings = {}, restrictedSyntax = [] } = config;
   const overrides = new Map<RuleId, Severity>();
-  let consoleMessage = "Use console.warn or console.error instead of other console methods.";
+  let consoleMessage: string = rules["no-console"].message;
   if (!isObject(settings)) throw invalid('"rules" must be an object.');
   for (const [id, setting] of Object.entries(settings)) {
     if (!isRuleId(id)) throw invalid(`unknown rule "${id}".`);
@@ -125,44 +166,52 @@ export function resolvePolicy(config: unknown, source: string): Policy {
     severity,
     consoleMessage,
     restrictedSyntax: selectors,
-    queries: [...consumerQueries, ...builtInQueries].filter(({ rule }) => severity(rule) !== "off"),
+    queriesFor: indexQueries(
+      [...consumerQueries, ...builtInQueries].filter(({ rule }) => severity(rule) !== "off"),
+    ),
   };
 }
 
 const defaultPolicy = resolvePolicy({}, "defaults");
-const policiesByFile = new Map<string, Policy>();
-const policiesByDirectory = new Map<string, Policy>();
 
-/** The policy from the nearest svelte-policy.json at or above `directory`, or the defaults. */
-export function policyFor(directory: string): Policy {
-  let policy = policiesByDirectory.get(directory);
-  if (policy === undefined) {
-    const file = nearestConfig(directory);
-    policy = file === undefined ? defaultPolicy : policyFromFile(file);
-    policiesByDirectory.set(directory, policy);
-  }
-  return policy;
+interface CachedPolicy {
+  readonly mtimeNs: bigint;
+  readonly ctimeNs: bigint;
+  readonly size: bigint;
+  readonly policy: Policy;
+}
+const policiesByFile = new Map<string, CachedPolicy>();
+
+export function clearConfigCache(): void {
+  policiesByFile.clear();
 }
 
-function nearestConfig(directory: string): string | undefined {
-  for (let current = directory; ; current = dirname(current)) {
+/** Recheck ancestors so newly created or deleted configs change the nearest match immediately. */
+export function policyFor(directory: string): Policy {
+  for (let current = resolve(directory); ; current = dirname(current)) {
     const file = join(current, configFileName);
-    if (existsSync(file)) return file;
-    if (dirname(current) === current) return undefined;
+    const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
+    if (stat) {
+      const { mtimeNs, ctimeNs, size } = stat;
+      const cached = policiesByFile.get(file);
+      if (cached?.mtimeNs === mtimeNs && cached.ctimeNs === ctimeNs && cached.size === size) {
+        return cached.policy;
+      }
+      const policy = policyFromFile(file);
+      policiesByFile.set(file, { mtimeNs, ctimeNs, size, policy });
+      return policy;
+    }
+    policiesByFile.delete(file);
+    if (dirname(current) === current) return defaultPolicy;
   }
 }
 
 function policyFromFile(file: string): Policy {
-  let policy = policiesByFile.get(file);
-  if (policy === undefined) {
-    let config: unknown;
-    try {
-      config = JSON.parse(readFileSync(file, "utf8"));
-    } catch (error) {
-      throw new Error(`${file}: ${messageOf(error)}`);
-    }
-    policy = resolvePolicy(config, file);
-    policiesByFile.set(file, policy);
+  let config: unknown;
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file}: ${messageOf(error)}`);
   }
-  return policy;
+  return resolvePolicy(config, file);
 }

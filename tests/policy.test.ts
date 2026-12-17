@@ -1,10 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import esquery from "esquery";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { checkSvelte, type Config } from "../src/index";
-import type { RuleId } from "../src/rules";
+import { checkSvelte, type Config, type RuleId } from "../src/index";
 
 /** One component per rule that breaks only that rule. */
 const violations: Record<Exclude<RuleId, "restricted-syntax">, string> = {
@@ -118,6 +117,30 @@ describe("restrictedSyntax", () => {
     ]);
   });
 
+  it("matches typed selectors only on candidate nodes and keeps mixed selectors in order", () => {
+    const matches = vi.spyOn(esquery, "matches");
+    try {
+      const result = checkSvelte("<script>track()</script>", "App.svelte", {
+        restrictedSyntax: [
+          { selector: "callexpression", message: "Lowercase" },
+          { selector: "[callee.name='track']", message: "Any node" },
+          { selector: ":matches(CallExpression, NewExpression)", message: "Either" },
+          { selector: "ExpressionStatement > CallExpression", message: "Child" },
+        ],
+      });
+      expect(result.map((item) => item.message)).toEqual([
+        "Lowercase",
+        "Any node",
+        "Either",
+        "Child",
+      ]);
+      const typed = matches.mock.calls.filter(([, query]) => query.type === "identifier");
+      expect(typed.map(([node]) => node.type)).toEqual(["CallExpression"]);
+    } finally {
+      matches.mockRestore();
+    }
+  });
+
   it("parses each selector once per call with a config passed in", () => {
     const parse = vi.spyOn(esquery, "parse");
     checkSvelte(source, "Component.svelte", restricted);
@@ -226,6 +249,33 @@ describe("svelte-policy.json discovery", () => {
   };
   const severities = (source: string, filename: string) =>
     checkSvelte(source, filename).map(({ rule, severity }) => [rule, severity]);
+
+  it("rechecks the same relative filename immediately after an edit", () => {
+    const root = project({
+      "svelte-policy.json": '{"rules":{"no-console":{"severity":"warn","message":"First"}}}',
+    });
+    const file = relative(process.cwd(), join(root, "View.svelte"));
+    expect(checkSvelte(consoleLog, file)).toMatchObject([{ filename: file, message: "First" }]);
+    writeFileSync(
+      join(root, "svelte-policy.json"),
+      '{"rules":{"no-console":{"severity":"warn","message":"Other"}}}',
+    );
+    expect(checkSvelte(consoleLog, file)).toMatchObject([{ filename: file, message: "Other" }]);
+  });
+
+  it("discovers a new closer config and falls back after removal", () => {
+    const root = project({
+      "svelte-policy.json": '{"rules":{"no-console":"warn"}}',
+      "src/View.svelte": consoleLog,
+    });
+    const file = join(root, "src/View.svelte");
+    const config = join(root, "src/svelte-policy.json");
+    expect(severities(consoleLog, file)).toEqual([["no-console", "warning"]]);
+    writeFileSync(config, '{"rules":{"no-console":"off"}}');
+    expect(severities(consoleLog, file)).toEqual([]);
+    rmSync(config);
+    expect(severities(consoleLog, file)).toEqual([["no-console", "warning"]]);
+  });
 
   it("uses the nearest file above the component, without merging", () => {
     const root = project({

@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { policyFor } from "./config";
 import { rules, type Selector, type SelectorRuleId } from "./rules";
 
@@ -8,7 +8,7 @@ interface OxlintNode {
 }
 
 interface OxlintContext {
-  /** Absolute path of the linted file. */
+  /** Path of the linted file. */
   readonly filename: string;
   report(descriptor: { readonly node: OxlintNode; readonly message: string }): void;
 }
@@ -55,7 +55,7 @@ const plugin: OxlintPlugin = {
   meta: { name: "svelte-policy" },
   rules: {
     "restricted-syntax": selectorRule(
-      (context) => policyFor(dirname(context.filename)).restrictedSyntax,
+      (context) => policyFor(dirname(resolve(context.filename))).restrictedSyntax,
     ),
     "no-svelte-internal": builtIn("no-svelte-internal"),
     "no-svelte-store": builtIn("no-svelte-store"),

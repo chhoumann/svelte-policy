@@ -173,3 +173,31 @@ it("reads restricted selectors from the svelte-policy.json nearest each file", (
     "feature/view.ts | svelte-policy(restricted-syntax) | Use the analytics helper.",
   ]);
 });
+
+it("finds config above the working directory for a relative oxlint filename", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "svelte-policy-relative-"));
+  onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+  mkdirSync(join(workspace, "src"));
+  writeFileSync(
+    join(workspace, "svelte-policy.json"),
+    JSON.stringify({
+      restrictedSyntax: [{ selector: "DebuggerStatement", message: "No debugger." }],
+    }),
+  );
+  const plugin = new URL("../dist/oxlint.mjs", import.meta.url);
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import plugin from "${plugin.href}";
+    const visitors = plugin.rules["restricted-syntax"].create({filename: "app.ts", report() {}});
+    console.log(Object.keys(visitors).join(","));
+  `,
+    ],
+    { cwd: join(workspace, "src"), encoding: "utf8" },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trim()).toBe("DebuggerStatement");
+});

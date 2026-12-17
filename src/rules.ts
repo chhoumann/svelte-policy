@@ -8,6 +8,7 @@ export interface Selector {
 
 interface RuleSpec {
   readonly severity: Severity;
+  readonly message?: string;
   /** Present on the rules that are selector lists; exactly these are also oxlint rules. */
   readonly selectors?: readonly Selector[];
 }
@@ -73,7 +74,10 @@ export const rules = {
   "no-dupe-directives": { severity: "error" },
   "no-dom-manipulating": { severity: "error" },
   "no-not-function-handler": { severity: "error" },
-  "no-console": { severity: "error" },
+  "no-console": {
+    severity: "error",
+    message: "Use console.warn or console.error instead of other console methods.",
+  },
   "no-new-func": { severity: "error" },
   "no-implied-eval": { severity: "error" },
   "no-unused-svelte-ignore": { severity: "error" },

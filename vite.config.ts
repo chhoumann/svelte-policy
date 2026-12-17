@@ -8,6 +8,7 @@ export default defineConfig({
     clean: true,
     dts: {
       generator: "tsgo",
+      entry: ["src/index.ts", "src/oxlint.ts"],
     },
     entry: ["src/index.ts", "src/oxlint.ts", "src/cli.ts"],
     exports: false,

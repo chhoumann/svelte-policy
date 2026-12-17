@@ -13,6 +13,63 @@ const script = (code: string, markup = "") => `<script>${code}</script>${markup}
 
 describe("require-effect-cleanup", () => {
   it.each([
+    [
+      "an interval cleared by a different effect",
+      "$effect(() => { setInterval(tick, 10); }); $effect(() => () => clearInterval(other));",
+    ],
+    [
+      "a listener removed in an unrelated function",
+      "$effect(() => { window.addEventListener('a', f); }); function stop(){window.removeEventListener('a', f)}",
+    ],
+    [
+      "a listener removed only on destroy",
+      "import {onDestroy} from 'svelte'; $effect(() => { window.addEventListener('a', f); }); onDestroy(() => window.removeEventListener('a', f));",
+    ],
+    [
+      "a returned cleanup removing a fresh arrow",
+      "$effect(() => { window.addEventListener('a', () => {}); return () => window.removeEventListener('a', () => {}); });",
+    ],
+    [
+      "a returned cleanup removing a fresh function",
+      "$effect(() => { window.addEventListener('a', function() {}); return () => window.removeEventListener('a', function() {}); });",
+    ],
+    [
+      "a cleanup for another target",
+      "$effect(() => { window.addEventListener('a', f); return () => document.removeEventListener('a', f); });",
+    ],
+    [
+      "a cleanup for another event",
+      "$effect(() => { window.addEventListener('a', f); return () => window.removeEventListener('b', f); });",
+    ],
+    [
+      "a cleanup for another capture flag",
+      "$effect(() => { window.addEventListener('a', f, true); return () => window.removeEventListener('a', f); });",
+    ],
+    [
+      "a cleanup shadowing the handler",
+      "$effect(() => { window.addEventListener('a', f); return () => { const f = other; window.removeEventListener('a', f); }; });",
+    ],
+    [
+      "a cleanup clearing a different interval",
+      "$effect(() => { const id = setInterval(tick, 10); return () => clearInterval(other); });",
+    ],
+    ["a return of undefined", "$effect(() => { setInterval(tick, 10); return undefined; });"],
+    [
+      "a bare return next to an unrelated clear",
+      "$effect(() => { setInterval(tick, 10); return; }); clearInterval(other);",
+    ],
+    [
+      "an interval handle returned as cleanup",
+      "$effect(() => { const id = setInterval(tick, 10); return id; });",
+    ],
+    [
+      "a named cleanup that removes another listener",
+      "$effect(() => { window.addEventListener('a', f); function stop(){window.removeEventListener('a', g)} return stop; });",
+    ],
+    [
+      "a named arrow cleanup that clears the wrong handle",
+      "$effect(() => { const id = setInterval(tick, 10); const stop = () => clearInterval(other); return stop; });",
+    ],
     ["a window listener in $effect", "$effect(() => { window.addEventListener('resize', f); });"],
     [
       "a capture listener in $effect.pre",
@@ -52,6 +109,10 @@ describe("require-effect-cleanup", () => {
   });
 
   it.each([
+    [
+      "a named cleanup clearing its own interval",
+      "$effect(() => { const id = setInterval(tick, 10); function stop(){clearInterval(id)} return stop; });",
+    ],
     [
       "a returned cleanup",
       "$effect(() => { window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); });",
@@ -231,6 +292,22 @@ describe("prefer-derived", () => {
   });
 
   it.each([
+    [
+      "a random number",
+      "let n = $state(0), y = $state(0); $effect(() => { y = n * Math.random(); });",
+    ],
+    [
+      "a method on a prop",
+      "let {api} = $props(); let y = $state(0); $effect(() => { y = api.getWidth() + 1; });",
+    ],
+    [
+      "a shadowed Math",
+      "let {Math, n} = $props(); let y = $state(0); $effect(() => { y = Math.round(n) + 1; });",
+    ],
+    [
+      "a shadowed conversion",
+      "let {Number, n} = $props(); let y = $state(0); $effect(() => { y = Number(n) + 1; });",
+    ],
     ["a mounted flag", "let mounted = $state(false); $effect(() => { mounted = true; });"],
     [
       "a value that reads the state itself",

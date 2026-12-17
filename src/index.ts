@@ -1,9 +1,15 @@
 import { dirname, resolve } from "node:path";
 import { check } from "./check";
-import { policyFor, resolvePolicy } from "./config";
+import { clearConfigCache as clearCache, policyFor, resolvePolicy } from "./config";
 import type { Config, Diagnostic } from "./types";
 
 export type { Config, Diagnostic };
+export { ruleIds, isRuleId, type RuleId, type Severity, type Selector } from "./rules";
+
+/** Release the parsed policies retained between file checks. */
+export function clearConfigCache(): void {
+  clearCache();
+}
 
 /**
  * Check one Svelte component. Without `config`, the nearest svelte-policy.json at or above the
