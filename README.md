@@ -1,151 +1,74 @@
-# svelte-policy
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.png">
+  <img alt="svelte-policy: Svelte 5 lint rules that read the compiler's AST. The syntax tree of an each block shows a missing key, which require-each-key reports as: Give each block a stable key." src="docs/assets/hero-light.png" width="100%">
+</picture>
+</p>
 
-Lint rules for Svelte 5 components that need the compiler's view of a component, and an [oxlint](https://oxc.rs/docs/guide/usage/linter.html) plugin that applies the same syntax rules to TypeScript. One `svelte-policy.json` configures both.
-
-The checker parses each component with your project's Svelte compiler. It sees scripts, template expressions, and blocks the way the compiler does, so it covers what oxlint cannot check in `.svelte` files: keyed each blocks, duplicate else-if branches, unused `svelte-ignore` comments, event handlers that are not functions, effects that leak listeners or update state that `$derived` should compute, and your own restricted syntax inside template expressions.
-
-## Install
+svelte-policy checks Svelte 5 components with your project's own compiler, and its [oxlint](https://oxc.rs/docs/guide/usage/linter.html) plugin applies the same bans to your TypeScript.
 
 ```sh
 pnpm add -D svelte-policy
-npm install --save-dev svelte-policy
+pnpm exec svelte-policy
 ```
 
-svelte-policy needs Node 20.19, or 22.12 and later. It uses the `svelte` package your project installs, version 5.57 or later.
+It checks every component under `./src`, or the paths you pass. No config file or ESLint needed.
 
-## Run the checker
+## Why
 
-```sh
-svelte-policy
-svelte-policy src/lib src/App.svelte
-```
+Oxlint checks the `<script>` blocks of a `.svelte` file and skips the markup. svelte-policy reads the whole component:
 
-With no arguments, the CLI checks every `.svelte` file under `./src`. Directories are searched recursively and `node_modules` is skipped. Each diagnostic prints on one line, followed by a summary:
+- **Markup:** missing each keys, handlers that are not functions, stale `svelte-ignore` comments.
+- **Effects:** listeners and intervals that `$effect` starts and never cleans up.
+- **Your own bans:** one selector covers scripts, template expressions, and TypeScript.
 
-```text
-/work/app/src/ui/ChapterList.svelte:52:5 error require-each-key: Give each block a stable key.
-Svelte policies: 1 errors, 0 warnings.
-```
+## A catch and its fix
 
-| Exit code | Meaning                                                                                       |
-| --------- | --------------------------------------------------------------------------------------------- |
-| 0         | No diagnostic is an error.                                                                    |
-| 1         | At least one diagnostic is an error.                                                          |
-| 2         | A config file is invalid, a path does not exist, or an option was passed. Nothing is checked. |
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/specimen-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/specimen-light.png">
+  <img alt="svelte-policy reports two errors in Cart.svelte and exits 1: require-each-key at 5:1, and restricted-syntax at 6:20 with the message Use formatPrice(). The developer adds the key (item.id) and calls formatPrice. The next run reports 0 errors and exits 0." src="docs/assets/specimen-light.png" width="100%">
+</picture>
+</p>
 
-The CLI has no options. To fail on a rule that warns, set it to `"error"`.
+svelte-policy reports problems and never edits your files, so the fix is yours. `require-each-key` is built in. The `toFixed` ban comes from the config below.
+
+## How it works
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.png">
+  <img alt="Svelte components go through svelte-policy, which runs 17 rules of its own plus 5 shared rules. TypeScript and JavaScript modules go through oxlint, which runs its own rules plus the same 5. The shared rules are your bans plus 4 built in, so Cart.svelte and receipt.ts report the same message. Any error from either tool fails CI with exit code 1." src="docs/assets/architecture-light.png" width="100%">
+</picture>
+</p>
+
+Run `svelte-policy && oxlint` in CI. svelte-policy exits 0 when nothing is an error, 1 when something is, and 2 when a config or path is invalid.
 
 ## Configure
 
-`svelte-policy.json` is optional. Without one, every rule runs at its default severity. A component uses the nearest `svelte-policy.json` in its directory or above. The settings in that file replace the defaults they name, and files further up are not read.
+Add a `svelte-policy.json` to change severities or ban your own patterns with [esquery](https://github.com/estools/esquery) selectors:
 
 ```json
 {
   "rules": {
     "no-svelte-store": "error",
-    "no-console": { "severity": "error", "message": "Use the logger instead of console methods." }
+    "prefer-derived": "off"
   },
   "restrictedSyntax": [
     {
-      "selector": "CallExpression[callee.name=\"track\"]",
-      "message": "Use the analytics helper."
+      "selector": "CallExpression[callee.property.name=\"toFixed\"]",
+      "message": "Use formatPrice()."
     }
   ]
 }
 ```
 
-`rules` sets a rule to `"off"`, `"warn"`, or `"error"`. `no-console` also accepts an object with `severity` and `message`, so the message can name your logger.
+The nearest `svelte-policy.json` at or above a component wins. Configs are not merged, and rules it does not name keep their defaults.
 
-`restrictedSyntax` lists [esquery](https://github.com/estools/esquery) selectors, each with the message to report where it matches. The checker reports them under `restricted-syntax` in component scripts and template expressions. The oxlint plugin reports them in the TypeScript files you enable it for.
-
-A file with unknown keys, unknown rules, invalid severities, or a selector that esquery cannot parse is an error. The error message names the file.
-
-### Rules
-
-| Rule                           | Default | In oxlint | Reports                                                                                                                 |
-| ------------------------------ | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `restricted-syntax`            | error   | yes       | Code that matches a `restrictedSyntax` selector.                                                                        |
-| `no-svelte-internal`           | error   | yes       | Imports and re-exports from `svelte/internal`.                                                                          |
-| `no-svelte-store`              | off     | yes       | Imports and re-exports from `svelte/store`.                                                                             |
-| `runes-only`                   | off     | yes       | `$:` statements and named `createEventDispatcher` imports.                                                              |
-| `no-inspect`                   | warn    | yes       | `$inspect(...)` calls.                                                                                                  |
-| `no-at-html-tags`              | error   |           | `{@html ...}` tags.                                                                                                     |
-| `no-at-debug-tags`             | warn    |           | `{@debug ...}` tags.                                                                                                    |
-| `require-each-key`             | error   |           | An each block with an item and no key.                                                                                  |
-| `valid-each-key`               | error   |           | An each block key that does not use the block's item or index.                                                          |
-| `no-dupe-else-if-blocks`       | error   |           | An `{:else if}` condition that an earlier branch already covers.                                                        |
-| `no-object-in-text-mustaches`  | error   |           | An object, array, function, or class literal in text, or in an attribute value that also has text.                      |
-| `no-raw-special-elements`      | error   |           | `<head>`, `<body>`, `<window>`, `<document>`, `<element>`, or `<options>` without the `svelte:` prefix.                 |
-| `no-dupe-directives`           | error   |           | Two identical `on:` or `use:` directives on one element.                                                                |
-| `no-dom-manipulating`          | error   |           | Structural or text changes to an element bound with `bind:this`.                                                        |
-| `no-not-function-handler`      | error   |           | An `on*` attribute or `on:` directive whose value is a literal, object, array, or class, directly or through a `const`. |
-| `no-console`                   | error   |           | Console methods other than `console.warn` and `console.error`.                                                          |
-| `no-new-func`                  | error   |           | `Function(...)` and `new Function(...)`.                                                                                |
-| `no-implied-eval`              | error   |           | A string of code passed to `setTimeout`, `setInterval`, or `execScript`.                                                |
-| `no-unused-svelte-ignore`      | error   |           | A `svelte-ignore` comment, in markup or in a script, that names no code or suppresses no warning.                       |
-| `require-effect-cleanup`       | error   |           | A listener or `setInterval` that `$effect`, `$effect.pre`, or `onMount` starts without returning a cleanup function.    |
-| `no-state-mutation-in-derived` | error   |           | An assignment to a top-level `$state` variable inside `$derived(...)` or `$derived.by(...)`.                            |
-| `prefer-derived`               | warn    |           | An effect whose only statement sets a `$state` variable to a primitive value computed from component values.            |
-
-The store ban and the runes requirement are off by default because legacy components and stores remain valid Svelte 5. Turn them on when every component uses runes.
-
-A component that does not parse produces one error. Its rule is the compiler's error code, such as `block_unclosed`.
-
-### Effects and deriveds
-
-`require-effect-cleanup` reports a listener or interval that outlives the component or piles up each time the effect runs:
-
-```svelte
-<script>
-  let width = $state(0);
-  $effect(() => {
-    window.addEventListener("resize", () => (width = window.innerWidth)); // require-effect-cleanup
-  });
-
-  const measure = () => (width = window.innerWidth);
-  $effect(() => {
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  });
-</script>
-```
-
-A cleanup must remove the same listener from the same target for the same event and capture flag, or clear the interval by its handle. A new arrow function creates a different listener. For `onMount`, a matching `onDestroy` also counts. Effects can rerun before destruction, so each effect needs its own cleanup.
-
-The rule skips listeners with options that may pass `once` or a `signal`, listeners on objects the callback creates, and listeners on elements bound with `bind:this`.
-
-`no-state-mutation-in-derived` reports writes that make Svelte throw `state_unsafe_mutation`:
-
-```svelte
-<script>
-  let count = $state(0);
-  const next = $derived.by(() => {
-    count += 1; // no-state-mutation-in-derived
-    return count;
-  });
-</script>
-```
-
-`prefer-derived` reports an effect that only keeps one value in sync with others. `$derived` has the value from the first render on and is still writable:
-
-```svelte
-<script>
-  let count = $state(0);
-  let doubled = $state(0);
-  // prefer-derived
-  $effect(() => {
-    doubled = count * 2;
-  });
-
-  let tripled = $derived(count * 3);
-</script>
-```
-
-It reports only primitive values, such as arithmetic, comparisons, and template strings, because `$state` makes objects and arrays deeply reactive and `$derived` does not. It skips a value that reads the state itself, an element bound with `bind:this`, a browser global, or a potentially impure call such as `Math.random()` or `api.getWidth()`, since `$derived` runs during render and on the server.
-
-## Use the oxlint plugin
-
-Add the plugin to your `.oxlintrc.json` and turn on the rules you want, for the files you want:
+To apply the shared rules to modules, load the plugin in `.oxlintrc.json`:
 
 ```json
 {
@@ -162,13 +85,141 @@ Add the plugin to your `.oxlintrc.json` and turn on the rules you want, for the 
 }
 ```
 
-The plugin has one rule for each rule marked "In oxlint" in the table. Your `.oxlintrc.json` decides which of them run, on which files, and at which severity. `svelte-policy.json` supplies only the selectors for `restricted-syntax`, read from the file nearest each linted file, so oxlint can run from any directory.
+## Rules
 
-To keep an existing diagnostic prefix, load the plugin under another name: `{ "name": "quickadd", "specifier": "svelte-policy/oxlint" }` reports `quickadd(restricted-syntax)`.
+Every rule is an error by default unless marked _warn_ or _off_.
+
+**Shared with oxlint**
+
+- `restricted-syntax`: code that matches your selectors.
+- `no-svelte-internal`: imports from `svelte/internal`.
+- `no-svelte-store` _(off)_: imports from `svelte/store`.
+- `runes-only` _(off)_: `$:` statements and `createEventDispatcher`.
+- `no-inspect` _(warn)_: `$inspect(...)` calls.
+
+**Markup**
+
+- `require-each-key`: an each block with an item and no key.
+- `valid-each-key`: a key that ignores the item and index.
+- `no-not-function-handler`: an event handler that is not a function.
+- `no-dupe-else-if-blocks`: a condition an earlier branch covers.
+- `no-dupe-directives`: identical `on:` or `use:` directives.
+- `no-object-in-text-mustaches`: an object or function used as text.
+- `no-raw-special-elements`: `<window>` without `svelte:`, and similar.
+- `no-at-html-tags`: `{@html ...}` tags.
+- `no-at-debug-tags` _(warn)_: `{@debug ...}` tags.
+
+**Effects and runes**
+
+- `require-effect-cleanup`: a listener or interval left running.
+- `no-state-mutation-in-derived`: a `$state` write inside `$derived`.
+- `prefer-derived` _(warn)_: an effect that only computes a value.
+
+**Script and comments**
+
+- `no-console`: anything but `console.warn` and `console.error`.
+- `no-new-func`: code built with `Function(...)`.
+- `no-implied-eval`: a code string passed to a timer.
+- `no-dom-manipulating`: direct DOM edits to a `bind:this` element.
+- `no-unused-svelte-ignore`: a `svelte-ignore` that suppresses nothing.
+
+## Reference
+
+<details>
+<summary><strong>Rule details</strong></summary>
+
+- `no-svelte-store` and `runes-only` are off because stores and legacy components are still valid Svelte 5. Turn them on when every component uses runes.
+- `no-svelte-internal` and `no-svelte-store` also report re-exports.
+- `no-console` accepts `{ "severity": "error", "message": "Use the logger." }`, so its message can name your logger.
+- `no-raw-special-elements` covers `<head>`, `<body>`, `<window>`, `<document>`, `<element>`, and `<options>`.
+- `no-not-function-handler` reports a literal, object, array, or class, written inline or named through a `const`.
+- `no-object-in-text-mustaches` also checks attribute values that contain text.
+- A component that does not parse produces one error. Its rule is the compiler's error code, such as `block_unclosed`.
+
+**`require-effect-cleanup`** checks `$effect`, `$effect.pre`, and `onMount`:
+
+```svelte
+<script>
+  let width = $state(0);
+  $effect(() => {
+    window.addEventListener("resize", () => (width = window.innerWidth)); // reported
+  });
+
+  const measure = () => (width = window.innerWidth);
+  $effect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
+</script>
+```
+
+A cleanup must remove the same listener from the same target for the same event and capture flag, or clear the interval by its handle. A new arrow function creates a different listener. For `onMount`, a matching `onDestroy` also counts. Effects can rerun before destruction, so each effect needs its own cleanup.
+
+The rule skips listeners with options that may pass `once` or a `signal`, listeners on objects the callback creates, and listeners on elements bound with `bind:this`.
+
+**`no-state-mutation-in-derived`** reports writes that make Svelte throw `state_unsafe_mutation`:
+
+```svelte
+<script>
+  let count = $state(0);
+  const next = $derived.by(() => {
+    count += 1; // reported
+    return count;
+  });
+</script>
+```
+
+**`prefer-derived`** reports an effect that only keeps one value in sync. `$derived` has the value from the first render on and is still writable:
+
+```svelte
+<script>
+  let count = $state(0);
+  let doubled = $state(0);
+  // reported
+  $effect(() => {
+    doubled = count * 2;
+  });
+
+  let tripled = $derived(count * 3);
+</script>
+```
+
+It reports only primitive values, such as arithmetic, comparisons, and template strings, because `$state` makes objects and arrays deeply reactive and `$derived` does not. It skips a value that reads the state itself, an element bound with `bind:this`, a browser global, or a potentially impure call such as `Math.random()`, since `$derived` runs during render and on the server.
+
+</details>
+
+<details>
+<summary><strong>oxlint plugin</strong></summary>
+
+`.oxlintrc.json` decides which plugin rules run, on which files, and at which severity. `svelte-policy.json` supplies only the `restrictedSyntax` selectors, read from the file nearest each linted file, so oxlint can run from any directory.
+
+To report under your own prefix, such as `acme(restricted-syntax)`, give the plugin a name:
+
+```json
+{
+  "jsPlugins": [{ "name": "acme", "specifier": "svelte-policy/oxlint" }]
+}
+```
 
 Oxlint's JavaScript plugin API is in alpha. This package is tested against standalone oxlint 1.87.0 and the version bundled with Vite+.
 
-## Call it from code
+</details>
+
+<details>
+<summary><strong>CLI output and exit codes</strong></summary>
+
+Each diagnostic prints on one line as `path:line:column severity rule: message`, with an absolute path. A summary line follows.
+
+- **0:** no diagnostic is an error. Warnings do not fail the run.
+- **1:** at least one diagnostic is an error.
+- **2:** a config file is invalid, a path does not exist, or an option was passed.
+
+Directories are searched recursively and `node_modules` is skipped. The CLI has no options. To fail on a rule that warns, set it to `"error"`. An unknown key, unknown rule, invalid severity, or selector that does not parse is a config error that names the file.
+
+</details>
+
+<details>
+<summary><strong>Programmatic API</strong></summary>
 
 ```ts
 import { checkSvelte, type Config, type Diagnostic } from "svelte-policy";
@@ -179,133 +230,17 @@ const config: Config = { rules: { "runes-only": "error" } };
 const strict = checkSvelte(source, "App.svelte", config);
 ```
 
-`checkSvelte(source, filename = "Component.svelte", config?)` returns diagnostics sorted by position. Without `config`, it reads the nearest `svelte-policy.json` above `filename`. With `config`, it validates that object the same way and reads no files. An invalid config throws an `Error`.
+`checkSvelte(source, filename?, config?)` returns diagnostics sorted by position. Without `config`, it reads the nearest `svelte-policy.json` at or above `filename`. With `config`, it validates that object the same way and reads no files. An invalid config throws an `Error`.
 
-The checker discovers new and removed configs and checks the file metadata for edits on each call. Call `clearConfigCache()` to release cached policies explicitly.
+- `Diagnostic` has `filename`, `line` and `column` (both 1-based), `rule`, `message`, and `severity` (`"error"` or `"warning"`).
+- `isRuleId(diagnostic.rule)` tells a policy rule from a compiler error code. `ruleIds` lists the policy rules.
+- `clearConfigCache()` releases cached policies. Edited, new, and removed config files are already picked up on each call.
+- `Config`, `RuleId`, `Severity`, and `Selector` are exported types.
 
-Each `Diagnostic` has `filename`, `line` and `column` (both 1-based), `rule`, `message`, and `severity` (`"error"` or `"warning"`).
+</details>
 
-The package exports `ruleIds` and the types `RuleId`, `Severity`, and `Selector`. A parse error carries a Svelte compiler code in `rule`. Use `isRuleId(diagnostic.rule)` to narrow it to a policy rule.
-
-## Example setups
-
-### QuickAdd
-
-QuickAdd uses runes everywhere, bans stores, routes console output through its logger, and restricts ten Obsidian-specific patterns. `svelte-policy.json` at the repository root:
-
-```json
-{
-  "rules": {
-    "no-svelte-store": "error",
-    "runes-only": "error",
-    "no-console": {
-      "severity": "error",
-      "message": "Use the logger utilities instead of console methods."
-    }
-  },
-  "restrictedSyntax": [
-    {
-      "selector": "CallExpression[callee.type=\"MemberExpression\"][callee.property.name=\"createElement\"]",
-      "message": "Use Obsidian DOM helpers; use the owner document window for detached elements."
-    },
-    {
-      "selector": "CallExpression[callee.property.name=\"createDocumentFragment\"]",
-      "message": "Use createFragment(), or the owner document window for a specific realm."
-    },
-    {
-      "selector": "CallExpression:matches([callee.name=\"createEl\"], [callee.property.name=\"createEl\"])[arguments.0.value=/^(div|span)$/]",
-      "message": "Use createDiv() or createSpan() for these tags."
-    },
-    {
-      "selector": "BinaryExpression[operator=\"instanceof\"][right.name=\"HTMLElement\"]",
-      "message": "Use node.instanceOf(HTMLElement) for cross-window checks."
-    },
-    {
-      "selector": "CallExpression[callee.type=\"MemberExpression\"][callee.property.name=\"setDynamicTooltip\"]",
-      "message": "Slider values are shown inline; setDynamicTooltip has no effect."
-    },
-    {
-      "selector": "Literal[regex.pattern=/\\(\\?<[=!]/]",
-      "message": "No regex lookbehind: iOS before 16.4 cannot parse it, and Obsidian runs on iOS 15.6, so QuickAdd would not load at all."
-    },
-    {
-      "selector": "AssignmentExpression[left.object.type=\"MemberExpression\"][left.object.computed=false][left.object.property.name=\"style\"][right.type=\"Literal\"]",
-      "message": "Put a static style in styles.css; set a computed one with setCssStyles, or a CSS variable with setCssProps."
-    },
-    {
-      "selector": "CallExpression[callee.property.name=\"setProperty\"][callee.object.property.name=\"style\"][arguments.1.type=\"Literal\"]",
-      "message": "Put a static style in styles.css; set a computed one with setCssStyles, or a CSS variable with setCssProps."
-    },
-    {
-      "selector": "CallExpression[callee.property.name=\"setAttribute\"][arguments.0.value=\"style\"][arguments.1.type=\"Literal\"]",
-      "message": "Put a static style in styles.css; set a computed one with setCssStyles, or a CSS variable with setCssProps."
-    },
-    {
-      "selector": "CallExpression[callee.property.name=/^setCss(Props|Styles)$/] > ObjectExpression > Property[key.type=\"Literal\"][key.value=/^(?!--)/]",
-      "message": "Put a static style in styles.css; set a computed one with setCssStyles, or a CSS variable with setCssProps."
-    }
-  ]
-}
-```
-
-In `.oxlintrc.syntax.json`, load the plugin under QuickAdd's existing prefix and rename its custom rules. The Svelte internals guard runs on every `.ts` file, tests included. The store ban, the dispatcher ban, and the `$inspect` warning stay on shared `.svelte.ts` modules:
-
-```json
-{
-  "jsPlugins": [{ "name": "quickadd", "specifier": "svelte-policy/oxlint" }],
-  "overrides": [
-    {
-      "files": ["src/**/*.ts"],
-      "rules": { "quickadd/restricted-syntax": "error" }
-    },
-    {
-      "files": ["src/**/*.test.ts"],
-      "rules": { "quickadd/restricted-syntax": "off" }
-    },
-    {
-      "files": ["**/*.ts"],
-      "rules": { "quickadd/no-svelte-internal": "error" }
-    },
-    {
-      "files": ["**/*.svelte.ts"],
-      "rules": {
-        "quickadd/no-svelte-store": "error",
-        "quickadd/runes-only": "error",
-        "quickadd/no-inspect": "warn"
-      }
-    }
-  ]
-}
-```
-
-Keep the other overrides in that file. In `package.json`, set `"lint:svelte": "svelte-policy"`.
-
-Three checker diagnostics change their rule name from `restricted-syntax`: `svelte/store` imports report `no-svelte-store`, `svelte/internal` imports report `no-svelte-internal`, and named `createEventDispatcher` imports report `runes-only`. Their messages are unchanged.
-
-### PodNotes
-
-PodNotes still has legacy components, stores, and `createEventDispatcher`, and wants every other default. It needs no `svelte-policy.json`.
-
-In `.oxlintrc.json`, add the plugin and turn on the Svelte internals guard for source files:
-
-```json
-{
-  "jsPlugins": ["eslint-plugin-obsidianmd", "svelte-policy/oxlint"],
-  "overrides": [
-    {
-      "files": ["src/**/*.ts"],
-      "excludeFiles": ["src/**/*.test.ts", "src/**/*.spec.ts"],
-      "rules": {
-        "svelte-policy/no-svelte-internal": "error"
-      }
-    }
-  ]
-}
-```
-
-Add the rule to the existing `src/**/*.ts` override rather than a new one. Oxlint keeps ignoring `**/*.svelte`, because the checker covers components. In `package.json`, append `&& svelte-policy` to the `lint` script.
-
-## Known limitations
+<details>
+<summary><strong>Known limitations</strong></summary>
 
 - `no-unused-svelte-ignore` reads a comment's codes in the mode the compiler infers from the component, not from `compilerOptions.runes` in your Svelte config. A component that your config forces into runes mode but that uses no runes is read as a legacy component.
 - `no-dom-manipulating` follows the name bound with `bind:this`, not aliases of it.
@@ -314,3 +249,9 @@ Add the rule to the existing `src/**/*.ts` override rather than a new one. Oxlin
 - `require-effect-cleanup` checks only calls the callback makes itself, not calls in functions it defines. It compares references by binding and static property path. It cannot verify a named cleanup returned by an external factory or prove cleanup on every control-flow path.
 - `no-state-mutation-in-derived` and `prefer-derived` know only `$state` variables declared at the top of the instance script, and `no-state-mutation-in-derived` reports only writes to the variable itself, not to its properties.
 - `no-dupe-else-if-blocks` and `no-dupe-directives` do not see through TypeScript, so they miss duplicates that differ only in a type annotation or assertion.
+
+</details>
+
+## Requirements
+
+Node 20.19, or 22.12 and later. Svelte 5.57 or later, installed in your project. [MIT](LICENSE) licensed.
