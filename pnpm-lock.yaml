@@ -206,7 +206,7 @@ importers:
         version: 22.20.8
       svelte:
         specifier: ^5.60.2
-        version: 5.61.1
+        version: 5.63.0
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -215,7 +215,7 @@ importers:
         version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@22.20.8)(typescript@7.1.2)(yaml@2.9.1)'
       vite-plus:
         specifier: 1.11.1
-        version: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1)
+        version: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1)
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.8)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@22.20.8)(typescript@7.1.2)(yaml@2.9.1))
@@ -1026,10 +1026,6 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
-  clsx@2.1.1:
-    resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
-    engines: {node: '>=6'}
-
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
@@ -1314,8 +1310,8 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  svelte@5.61.1:
-    resolution: {integrity: sha512-2YU/U7NOZETqZwyug2CM/tGF361yMEq6XwRvs1pArKGUixpLTbPKUN8oFuDi26Vtzj0QDuullT3NEAuRW4j0FQ==}
+  svelte@5.63.0:
+    resolution: {integrity: sha512-tCXMsu5zRW6DY8VEoHUhC+FQrrq9zNWW0/TijEaP4RJVYildSl2M5MwWtYyE+NPBS45/sI571jeT6OGDH5Ts5Q==}
     engines: {node: '>=18'}
 
   tinybench@6.2.5:
@@ -2010,8 +2006,6 @@ snapshots:
 
   chai@6.3.0: {}
 
-  clsx@2.1.1: {}
-
   convert-source-map@2.0.0: {}
 
   dequal@2.0.3: {}
@@ -2152,7 +2146,7 @@ snapshots:
 
   obug@3.0.0: {}
 
-  oxfmt@0.83.0(svelte@5.61.1)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1)):
+  oxfmt@0.83.0(svelte@5.63.0)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1)):
     dependencies:
       tinypool: 2.2.0
     optionalDependencies:
@@ -2175,10 +2169,10 @@ snapshots:
       '@oxfmt/binding-win32-arm64-msvc': 0.83.0
       '@oxfmt/binding-win32-ia32-msvc': 0.83.0
       '@oxfmt/binding-win32-x64-msvc': 0.83.0
-      svelte: 5.61.1
-      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1)
+      svelte: 5.63.0
+      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1)
 
-  oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1)):
+  oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1)):
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.98.0
       '@oxlint/binding-android-arm64': 1.98.0
@@ -2199,7 +2193,7 @@ snapshots:
       '@oxlint/binding-win32-arm64-msvc': 1.98.0
       '@oxlint/binding-win32-ia32-msvc': 1.98.0
       '@oxlint/binding-win32-x64-msvc': 1.98.0
-      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1)
+      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1)
 
   package-manager-detector@1.9.0: {}
 
@@ -2241,7 +2235,7 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  svelte@5.61.1:
+  svelte@5.63.0:
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -2250,7 +2244,6 @@ snapshots:
       acorn: 8.19.0
       aria-query: 5.3.1
       axobject-query: 4.1.0
-      clsx: 2.1.1
       devalue: 6.0.4
       esm-env: 1.2.2
       esrap: 2.4.2
@@ -2313,7 +2306,7 @@ snapshots:
 
   undici-types@6.21.0: {}
 
-  vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1):
+  vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1):
     dependencies:
       '@oxc-project/runtime': 0.163.0
       '@oxc-project/types': 0.163.0
@@ -2325,8 +2318,8 @@ snapshots:
       '@vitest/snapshot': 5.1.2
       '@vitest/spy': 5.1.2
       '@vitest/utils': 5.1.2
-      oxfmt: 0.83.0(svelte@5.61.1)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1))
-      oxlint: 1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.61.1)(typescript@7.1.2)(yaml@2.9.1))
+      oxfmt: 0.83.0(svelte@5.63.0)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1))
+      oxlint: 1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(svelte@5.63.0)(typescript@7.1.2)(yaml@2.9.1))
       tsrs: 7.1.0-rc.5
       vite: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@22.20.8)(typescript@7.1.2)(yaml@2.9.1)'
       vitest: 5.1.2(@types/node@22.20.8)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@22.20.8)(typescript@7.1.2)(yaml@2.9.1))
